@@ -1,4 +1,4 @@
-# OpenGCCLaser-Sender (working name)
+# Open-GCCLaser-Improved
 
 Exploration of a standalone job sender for the **GCC Mercury LaserPro I** CO2 laser: open a design
 (SVG, image, later PDF), preview it, and send it straight to the laser's serial or parallel port. No

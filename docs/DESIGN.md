@@ -75,7 +75,7 @@ question from Open-GCCLaser's test plan.
 
 ## Open decisions
 
-1. **Name** (working name: OpenGCCLaser-Sender).
+1. **Name:** Open-GCCLaser-Improved (decided).
 2. **Language / UI stack:**
    - *Python + Qt (PySide6)*: fastest to explore; reuses `mercref.py` directly; runs on Windows, Linux,
      macOS; SVG via `svgelements`, raster via Pillow/numpy, PDF via `pypdfium2`, ports via `pyserial`.
