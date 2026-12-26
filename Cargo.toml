@@ -12,3 +12,4 @@ name = "gcclaser"
 path = "src/main.rs"
 
 [dependencies]
+usvg = { version = "0.51.0", default-features = false }
