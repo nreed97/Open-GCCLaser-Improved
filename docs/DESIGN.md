@@ -1,6 +1,7 @@
 # Design notes: a standalone job sender for the GCC Mercury LaserPro I
 
-Status: exploration. Nothing is built yet. The decisions marked **open** are the owner's to make.
+Status: the job encoder, decoder and limit checks are built. Nothing reads a design or talks to the laser
+yet. The decisions marked **open** are the owner's to make.
 
 ## Why a separate program
 
@@ -19,13 +20,14 @@ laser's serial or parallel port. No driver, no certificate, and it can run on Li
 
 ## What carries over from Open-GCCLaser
 
-All of it is the owner's own work, so it can be reused freely here (see Licensing).
+The code and notes are the owner's own work, MIT licensed. The captures and dither tables come from GCC's
+software and are listed in [NOTICE.md](../NOTICE.md).
 
 | Asset | Where | Use here |
 |---|---|---|
-| Mercury job encoder, C, no Windows dependencies | `src/gcc/merc.c`, `merc.h` (~470 lines) | The job writer, as-is |
-| Reference encoder, Python | `tools/merctest/mercref.py`, `tools/gccview/gccview.py` | The same, in Python; already byte-exact on every capture |
-| Golden captures from GL358 | `tests/golden/*.prn` (17), `tests/rotary/` | Regression tests: the encoder must keep rebuilding them byte for byte |
+| Mercury job encoder, C | `src/gcc/merc.c`, `merc.h` | Ported to Rust: `src/encoder.rs`, `src/stamp.rs` |
+| Reference encoder and decoder, Python | `tools/merctest/mercref.py`, `tools/gccview/gccview.py` | Ported to Rust: `src/capture.rs`, `src/decode.rs`, `src/preview.rs` |
+| Captures from GL358 | `tests/golden/*.prn` (15), `tests/rotary/` (3), `tests/phase3/` (2) | Copied into `tests/`: the encoder must keep rebuilding them byte for byte |
 | GL358's rendering rules, with addresses | `docs/REBUILD_SCOPE.md` §2 | Dither screens, error diffusion, 3D levels, stamp shoulder, cluster, vector sorting |
 | Dither tables | `src/plotter/gl358_screens.h` | Halftoning |
 | `.MER` settings files | `src/lib/mercfile.c` | Load GL358 pen libraries |
@@ -41,7 +43,7 @@ design file ──► scene (paths with fill/stroke colour, stroke width, images
              ──► split: strokes that are cuts  → vector paths per pen
                          everything else       → raster per pen (grey, 3D level, or solid)
              ──► halftone / 3D / stamp (GL358's rules, then optional improvements)
-             ──► encoder (merc) ──► .prn file and/or serial/LPT port
+             ──► encoder ──► .prn file and/or serial/LPT port
              ──► preview of the same rows and paths before sending
 ```
 
@@ -69,32 +71,57 @@ question from Open-GCCLaser's test plan.
 ## Safety rules (carried over)
 
 - A pen sent at 0 % fires at what looks like full power: Power 0 means the pen is off and nothing is sent.
-- Clamp power 0–100 %, speed to the machine limit, PPI to its range, before encoding.
+- Before encoding, refuse (never silently adjust) power outside 0–100 %, speed outside 0.1–100 %, PPI
+  other than Auto or 30–1500, DPI outside 200–1000, and anything burned outside the 635 × 458 mm bed.
 - Every encoder change re-runs the golden captures. Any output change that isn't opt-in is a bug.
 - New modes: check as a file first, then low power on scrap.
 
-## Open decisions
+## The encoder
 
-1. **Name:** Open-GCCLaser-Improved (decided).
-2. **Language / UI stack:**
-   - *Python + Qt (PySide6)*: fastest to explore; reuses `mercref.py` directly; runs on Windows, Linux,
-     macOS; SVG via `svgelements`, raster via Pillow/numpy, PDF via `pypdfium2`, ports via `pyserial`.
-     Ship as a PyInstaller build. Slower on large rasters unless numpy is used.
-   - *C# / .NET (WinForms or Avalonia)*: native Windows feel, fast; calls `merc.c` as a small DLL.
-     Cross-platform only with Avalonia.
-   - *C++ / Qt*: reuses all C code directly; most work.
-   Recommendation: Python + Qt for the exploration; the encoder and rules are small enough to port
-   later if speed demands it.
-3. **License** for this repo and for Open-GCCLaser. Open-GCCLaser has no license file, which legally
-   means nobody else may reuse it. MSPLOT-derived code there is MIT. A permissive license (MIT) on both
-   keeps it simple; GPL would require derived apps to stay open.
-4. **Public or private** while exploring.
+`encode()` takes a job (pens, settings, raster rows, cut paths) and returns the bytes of a `.prn`. It
+never touches a port.
+
+### How its rules are known
+
+| Rule | Known from |
+|---|---|
+| Header, pen table, PPI, scale, raster setup, frequencies for the captured speeds and PPI | Captures |
+| Row packing, both row directions, run-up length, head moves, cuts, end of job | Captures |
+| Home X offset (491 dots at 500 DPI) and park point | Captures and Windows 7 comparison prints |
+| Rotary Y scale, and no park move on rotary and "Without Home" jobs | Captures |
+| Ramp switches (`RS`) | A GL358 capture recorded in Open-GCCLaser; that file isn't in these tests |
+| Stamp shoulder | Captures. Moved Adjusting bars were checked in Open-GCCLaser with a capture that isn't in these tests |
+| Frequencies below 4 % speed, or PPI giving 300 or less | GL358's code only |
+| Leaving out pens at 0 % | Our own choice. GL358 sends them as they are |
+| The limits above, and refusing a reversed first row | Our own choice |
+
+A pen at 0 % still appears in the job's table of 16 pens (as Open-GCCLaser does), but it is never
+selected and nothing is drawn with it.
+
+### What the capture test proves
+
+`cargo test` reads each capture, keeps only what a driver would know (settings, drawn dots, cut points,
+park point), encodes that, and compares every byte. It proves the job writing rules. It does not test how a
+design is turned into dots and paths, which doesn't exist yet. Row trimming, padding and row direction
+belong to that next stage.
+
+The limit checks ignore the blank run-up at each end of a row, which may reach past the bed as GL358's
+does. What the machine does when a run-up passes the right edge of its travel hasn't been tested.
+
+## Decisions
+
+- **Name:** Open-GCCLaser-Improved, public repository (2026-12-25).
+- **Language:** Rust (2026-12-25). Runs on Windows, Linux and macOS. No outside libraries so far.
+- **License:** MIT, with a [NOTICE.md](../NOTICE.md) for GL358-derived material (2026-12-25).
+- **Open:** which window toolkit to use for the preview.
+- **Open:** which outlines are cuts by default ("cut outlines up to N mm").
 
 ## First milestone (proposal)
 
-Command-line only: `send design.svg --port COM7` (or `--out job.prn`).
-- SVG: filled shapes → B/W raster with GL358's 8×8 dither; hairline/thin strokes → cuts on the nearest pen.
+Command-line only: `design.svg` to `job.prn`.
+- SVG: hairline and thin strokes become cuts on the nearest pen. Then filled shapes, engraved with GL358's
+  8×8 dither.
 - Pens from a `.MER` file.
-- Check: the encoder rebuilds the 17 golden captures; the same simple SVG gives the same job as
-  Open-GCCLaser printing it from CorelDRAW (within the rounding a different rasteriser gives).
-- Then a small GUI with preview.
+- Check: the same simple SVG gives the same job as Open-GCCLaser printing it from CorelDRAW, compared by
+  shape, size, position and pen (a different program rounds curves slightly differently).
+- Then serial sending behind an explicit option, and a small window with a preview.
