@@ -1,0 +1,6 @@
+/target/
+
+# GCC driver files and private captures stay local
+/GL358*
+*.PCD
+PMAG.prn
