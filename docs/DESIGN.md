@@ -1,7 +1,7 @@
 # Design notes: a standalone job sender for the GCC Mercury LaserPro I
 
-Status: the job encoder, decoder and limit checks are built. Nothing reads a design or talks to the laser
-yet. The decisions marked **open** are the owner's to make.
+Status: the job encoder, decoder and limit checks are built, and SVG outlines can be turned into cut jobs.
+Nothing engraves or talks to the laser yet. The decisions marked **open** are the owner's to make.
 
 ## Why a separate program
 
@@ -108,13 +108,37 @@ belong to that next stage.
 The limit checks ignore the blank run-up at each end of a row, which may reach past the bed as GL358's
 does. What the machine does when a run-up passes the right edge of its travel hasn't been tested.
 
+## From SVG to cuts
+
+`src/svg.rs` reads the design with [usvg](https://github.com/linebender/resvg), which resolves units,
+transforms, styles and shapes. `src/cutjob.rs` places the cuts and makes the job. No file the SVG links
+to is read.
+
+| Rule | Known from |
+|---|---|
+| A cut goes to the pen with the nearest colour; the lower pen wins a tie | Open-GCCLaser's driver |
+| White outlines burn nothing | Open-GCCLaser's driver |
+| Cuts go pen by pen, and in drawing order within a pen (GL358's "Normal") | Open-GCCLaser's driver, from GL358's code |
+| Home: the page's top-left is the home corner, plus the 491-dot X offset at 500 DPI | Captures and Windows 7 comparison prints |
+| Defaults: pens at 50 % speed and power, PPI Auto, 500 DPI, Home | GL358 |
+| Outlines up to 0.1 mm wide are cuts (`--cut-width`) | Our own choice |
+| Inkscape hairlines (`-inkscape-stroke:hairline`) are cuts whatever their width | Our own choice |
+| Points go to the nearest dot; curves stay within a quarter of a dot | Our own choice. A different program draws curves slightly differently, so jobs aren't byte-identical to CorelDRAW's |
+
+Refused, because the cut would differ from the design: a dashed, gradient or pattern outline; an outline
+inside a clip or mask; an outline crossing the page edge. Left out with a note: shapes wholly off the
+page, wider outlines, fills, text and images.
+
+A test draws three cut-only GL358 captures again as SVG and gets the same bytes.
+
 ## Decisions
 
 - **Name:** Open-GCCLaser-Improved, public repository (2026-12-25).
-- **Language:** Rust (2026-12-25). Runs on Windows, Linux and macOS. No outside libraries so far.
+- **Language:** Rust (2026-12-25). Runs on Windows, Linux and macOS.
+- **SVG reading:** the usvg library, without its text support (2026-12-25).
 - **License:** MIT, with a [NOTICE.md](../NOTICE.md) for GL358-derived material (2026-12-25).
 - **Open:** which window toolkit to use for the preview.
-- **Open:** which outlines are cuts by default ("cut outlines up to N mm").
+- **Open:** whether 0.1 mm is the right default for "cut outlines up to N mm".
 
 ## First milestone (proposal)
 

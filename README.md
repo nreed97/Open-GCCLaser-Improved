@@ -9,10 +9,14 @@ reproduces GCC's GL358 output. That project stays as it is.
 
 ## What works today
 
-**It can't open a design or send to a laser yet.** What exists is the core that writes the job files:
+**It turns an SVG's thin outlines into a cut job file. It doesn't engrave yet, and it doesn't send to
+the laser:** you send the file yourself.
 
-- The job encoder, in Rust, which rebuilds all 20 GL358 captures in `tests/` byte for byte.
-- Limit checks on power, speed, PPI, DPI and the bed, and pens at 0 % power are left out.
+- `cut` reads an SVG and writes a `.prn` for the outlines up to 0.1 mm wide (and Inkscape hairlines).
+  Each goes to the pen nearest its colour. Fills, wider outlines, text and images are left out, and the
+  program says so.
+- The job encoder rebuilds all 20 GL358 captures in `tests/` byte for byte.
+- Limit checks on power, speed, PPI, DPI and the bed. A pen at 0 % power is left out.
 - A job file reader with warnings and a PNG preview.
 
 ## Trying it
@@ -20,10 +24,16 @@ reproduces GCC's GL358 output. That project stays as it is.
 Install [Rust](https://rustup.rs), then in this folder:
 
 ```
+cargo run --release -- cut design.svg --pen 2=2,100 --png preview.png
+                                                          red outlines at 2 % speed, 100 % power
 cargo test                                                run every check, including the captures
 cargo run --release -- check FILE.prn --png preview.png   describe a job file and draw it
 cargo run --release -- rebuild FILE.prn                   re-encode a GL358 capture and compare
 ```
+
+Run `cargo run --release` on its own to list every option. Without `--pen`, a pen is at 50 % speed and
+50 % power, as in GL358. The page's top-left corner is the machine's home corner unless `--start` says
+otherwise.
 
 None of these opens a serial port, parallel port or printer.
 
